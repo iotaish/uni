@@ -3,7 +3,7 @@
 #define PIN_IN A0      // アナログ入力PINの設定
 #define DELAY_TIME 20  // ディレイ時間(ms)の設定
 
-#define TOP_THRESHOLD 400  // 信号が山の部分にあるかの判定に利用する閾値
+#define TOP_THRESHOLD 310  // 信号が山の部分にあるかの判定に利用する閾値
 #define DOWN_THRESHOLD 2   // 下降傾向にあるかの判定に利用する閾値
 #define UP_THRESHOLD 1     // 上昇傾向にあるかの判定に利用する閾値
 
@@ -18,6 +18,7 @@ uint16_t top() {
 
   while (timeout--) {
     value = analogRead(PIN_IN);  // アナログ入力で値を読み取る
+    Serial.println(value);
 
     // 読み込んだ値が山の閾値以上である場合のみピーク検出の処理を行う
     if (value >= TOP_THRESHOLD) {
