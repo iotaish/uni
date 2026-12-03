@@ -1,0 +1,726 @@
+\chapter{結合課題：脈拍計の製作と評価}
+
+\section{はじめに}
+
+心臓の拍動に伴う末梢血管の血流量変化を光学的に捉える光電容積脈波計測法（Photoplethysmography: PPG）は，
+非侵襲かつ簡便に脈拍数を測定できる手法として，
+医療用パルスオキシメータやウェアラブル健康管理機器に広く応用されている\cite{hertzman1938blood, elgendi2019use}．
+PPGによる脈拍計を単体の組み込みシステムとして実用化するには，
+微弱な生体脈波信号を検出・増幅するアナログフロントエンド，
+雑音環境下で拍動ピークを抽出して脈拍数を算出するマイコン信号処理，
+ならびに測定値を直感的に提示しつつ外部計算機へ転送・記録する表示・通信機能を統合する必要がある．
+
+本研究では，
+これまで個別に設計・検証してきた反射型フォトリフレクタによるアナログ脈波検出回路，
+Arduino UNO R4 WiFi上のピーク検出・脈拍算出アルゴリズム，
+および内蔵LEDマトリクス表示とWi-Fi経由のWebサーバ配信機能を結合し，
+右手示指から1分間あたりの脈拍数を計測・表示・記録できる無線脈拍計を製作した．
+さらに，製作した脈拍計と市販の管理医療機器パルスオキシメータ（A\&D社製 UP-200\cite{UP-200}）を用いて
+安静座位における同時測定実験を10回実施し，
+得られた測定値に対してBland-Altman分析\cite{bland1986statistical}を適用することで，
+開発した脈拍計の測定精度，実用上の適用範囲，
+およびハードウェア・ソフトウェア・ユーザビリティ各面の課題を明らかにする．
+
+
+%-----------------------------------------------------------------------------------
+\section{方法及び手順}
+
+\subsection{システム構成および使用素子・実験装置}
+
+製作した脈拍計は，
+反射型フォトリフレクタとオペアンプによるアナログ脈波検出・増幅回路，
+Arduino UNO R4 WiFiによるA/D変換・ピーク検出・LEDマトリクス表示・HTTPサーバ処理，
+およびクライアントPC上のPythonプログラムによる無線データ取得・グラフ描画・CSV記録の3層で構成した．
+本システムで使用した電子部品一覧を表\ref{tab:integration_components}に，
+使用した実験装置およびソフトウェア環境一覧を表\ref{tab:integration_instruments}に示す．
+
+\begin{table}[htbp]
+  \caption{脈拍計の製作に使用した電子部品一覧}
+  \centering
+  \small
+  \resizebox{\textwidth}{!}{%
+    \begin{tabular}{|l|l|c|l|}
+      \hline
+      部品名               & 型式 / 規格                              & 数量 & 用途・素子変数 \\
+      \hline\hline
+      反射型フォトリフレクタ       & LBR-127HLD                               & 1個  & 脈拍検出用センサ \\
+      \hline
+      2回路入りオペアンプ        & LM358N                                   & 1個  & 二段反転増幅・フィルタ回路 \\
+      \hline
+      炭素皮膜抵抗器           & 330 $\Omega$（1/4 W，許容差$\pm 5\%$）    & 1本  & 赤外LED電流制限抵抗（$R_3$） \\
+      \hline
+      炭素皮膜抵抗器           & 3.3 k$\Omega$（1/4 W，許容差$\pm 5\%$）   & 1本  & 受光側負荷抵抗（$R_4$） \\
+      \hline
+      炭素皮膜抵抗器           & 33 k$\Omega$（1/4 W，許容差$\pm 5\%$）    & 4本  & 入力・分圧抵抗（$R_5, R_6, R_7, R_9$） \\
+      \hline
+      炭素皮膜抵抗器           & 100 k$\Omega$（1/4 W，許容差$\pm 5\%$）   & 3本  & 帰還・分圧抵抗（$R_1, R_8, R_{10}$） \\
+      \hline
+      炭素皮膜抵抗器           & 1 M$\Omega$（1/4 W，許容差$\pm 5\%$）     & 1本  & 初段帰還抵抗（$R_2$） \\
+      \hline
+      積層セラミックコンデンサ     & 10 $\mu\mathrm{F}$                       & 2個  & 直流カット用結合容量（$C_3, C_4$） \\
+      \hline
+      積層セラミックコンデンサ     & 0.1 $\mu\mathrm{F}$                      & 1個  & 後段帰還並列容量（$C_1$） \\
+      \hline
+      積層セラミックコンデンサ     & 0.01 $\mu\mathrm{F}$                     & 1個  & 初段帰還並列容量（$C_2$） \\
+      \hline
+      ブレッドボード           & 165401020E                               & 1枚  & アナログ回路の実装基板 \\
+      \hline
+      ジャンパーワイヤ          & オス--オス 各種                           & 1式  & 回路およびマイコン間結線 \\
+      \hline
+    \end{tabular}%
+  }
+  \label{tab:integration_components}
+\end{table}
+
+\begin{table}[htbp]
+  \caption{脈拍測定実験に使用した機器およびソフトウェア環境一覧}
+  \centering
+  \small
+  \begin{tabular}{|p{3.2cm}|p{4.6cm}|p{6.8cm}|}
+    \hline
+    項目               & 名称 / 型式                             & 仕様・用途 \\
+    \hline\hline
+    マイクロコントローラ     & Arduino UNO R4 WiFi\cite{arduino_uno_r4_wifi} & 10ビットADC，8×12 LEDマトリクス，ESP32-S3無線モジュール内蔵 \\
+    \hline
+    市販脈拍計（基準器）     & A\&D パルスオキシメータ UP-200\cite{UP-200} & 2波長吸光度法，脈拍測定範囲30〜250 bpm，精度$\pm 2$ bpmまたは$\pm 2\%$ \\
+    \hline
+    クライアント計算機       & Apple Mac（macOS）                      & Arduino電源供給，Wi-Fiデータ受信，統計解析 \\
+    \hline
+    開発・解析環境          & Arduino IDE / Python 3                  & ファームウェア書き込み，HTTP通信，グラフ描画（requests, pandas, numpy, matplotlib） \\
+    \hline
+  \end{tabular}
+  \label{tab:integration_instruments}
+\end{table}
+
+
+\subsection{脈拍計のハードウェア製作}
+
+脈拍検出部およびアナログ信号処理部の回路図を図\ref{fig:int_circuit_diagram}に示す．
+脈拍検出部には赤外LEDとフォトトランジスタが一体化した反射型フォトリフレクタ（LBR-127HLD\cite{LBR-127HLD}）を用いた．
+赤外LEDのアノード側に電流制限抵抗 $R_3 = 330\ \Omega$ を直列接続して5 V電源から約11 mAの順方向電流を供給し，
+フォトトランジスタのコレクタ側に負荷抵抗 $R_4 = 3.3\ \mathrm{k}\Omega$ を接続した．
+指先をセンサ受発光面に静置すると，
+心臓の拍動に伴う皮下動脈血量の増減によってヘモグロビンの赤外光吸収量が変化し，
+フォトトランジスタのコレクタ電流変化が微小な電圧変動として出力される\cite{安藤譲二1990光電式脈波計測の応用}．
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.88\textwidth,clip]{fig_work_A/circuit_diagram_A2.pdf}
+  \caption{フォトリフレクタおよびバンドパスフィルタ付き二段反転増幅回路図}
+  \label{fig:int_circuit_diagram}
+\end{figure}
+
+センサ出力は直流オフセット成分と高周波ノイズを含むため，
+2回路入りオペアンプ LM358N を用いたバンドパスフィルタ付き二段反転増幅回路へ入力した．
+初段は入力結合コンデンサ $C_3 = 10\ \mu\mathrm{F}$，入力抵抗 $R_5 = 33\ \mathrm{k}\Omega$，
+帰還抵抗 $R_2 = 1\ \mathrm{M}\Omega$，並列コンデンサ $C_2 = 0.01\ \mu\mathrm{F}$ で構成し，
+中域理論増幅率 $-30.30$倍，下限遮断周波数 $f_{L1} = 1/(2\pi C_3 R_5) \approx 0.482\ \mathrm{Hz}$，
+上限遮断周波数 $f_{U1} = 1/(2\pi C_2 R_2) \approx 15.92\ \mathrm{Hz}$ とした．
+後段は $C_4 = 10\ \mu\mathrm{F}$，$R_6 = 33\ \mathrm{k}\Omega$，$R_1 = 100\ \mathrm{k}\Omega$，
+$C_1 = 0.1\ \mu\mathrm{F}$ で構成し，中域理論増幅率 $-3.030$倍，
+同一の通過帯域（$0.482 \sim 15.92\ \mathrm{Hz}$）を設定した．
+これにより，回路全体の公称総合増幅率は $+91.8$倍となり，
+体動や呼吸による超低周波ドリフトおよび商用電源由来の高周波ノイズを抑制しつつ，
+安静時脈波帯域（$0.5 \sim 3\ \mathrm{Hz}$）を選択的に増幅する構成とした．
+また，単電源5 Vで交流振幅を飽和なく扱うため，
+各段の非反転入力端子には $100\ \mathrm{k}\Omega$ と $33\ \mathrm{k}\Omega$ の分圧回路による
+基準バイアス電位（約1.24 V）を与えた．
+Arduinoとの結合では，Arduino UNO R4 WiFiの5 V端子およびGND端子をブレッドボードの電源ラインに接続し，
+後段オペアンプの出力端子 $v_o$ をArduinoのアナログ入力ピンA0へ接続した．
+
+
+\subsection{ソフトウェアの統合および通信設計}
+
+Arduinoファームウェアは，メインスケッチ（\texttt{myprm.ino}），
+脈拍検出モジュール（\texttt{myPulse.h}，\texttt{myPulse.cpp}），
+LEDマトリクス表示モジュール（\texttt{myLEDMatrix.h}，\texttt{myLEDMatrix.cpp}），
+およびWebサーバモジュール（\texttt{myServer.h}，\texttt{myServer.cpp}，\texttt{config.h}）の
+複数ファイルに分割して統合した（各ソースコードは付録に示す）．
+\texttt{setup()} 関数でシリアル通信（9600 bps），LEDマトリクス，およびWi-Fiアクセスポイント・Webサーバを初期化し，
+\texttt{loop()} 関数内で \texttt{pulseRate = rate();} により最新の脈拍数を取得した上で，
+その戻り値を \texttt{updateDisplay((int)pulseRate);} と
+\texttt{handleClientRequest((double)pulseRate);} へ順に渡す構成とした．
+
+脈拍検出モジュール \texttt{myPulse.cpp} では，
+\texttt{top()} 関数がA0ピンの10ビットA/D変換値（0〜1023）\cite{arduino_adc_resolution}を
+\texttt{DELAY\_TIME = 20 ms}（サンプリング周波数50 Hz）間隔で最大255回読み取り，
+信号が山領域の閾値 \texttt{TOP\_THRESHOLD} 以上を維持している間に
+上昇カウントが \texttt{UP\_THRESHOLD = 1} を超えてから下降カウントが \texttt{DOWN\_THRESHOLD = 2} を超えた時点で
+収縮期主峰のピークを確定する．
+模擬脈波を用いた単体開発時には \texttt{TOP\_THRESHOLD = 400} を採用していたが，
+実際のフォトリフレクタ増幅回路を接続してArduino IDEのシリアルプロッタで出力波形を観測した結果，
+基準電位および指先脈波の振幅水準に合わせて \texttt{TOP\_THRESHOLD = 310} へ再調整した．
+\texttt{rate()} 関数では \texttt{static} 変数を用いずローカル変数のみで \texttt{top()} を2回連続呼び出し，
+各ピーク確定時刻 $t_1, t_2$（\texttt{millis()} 関数によるミリ秒値）の差分 $T = t_2 - t_1$ から
+次式により1分間あたりの脈拍数（整数値）を算出して返却した．
+\begin{equation}
+  \mathrm{BPM} = \left\lfloor \frac{60000.0}{t_2 - t_1} + 0.5 \right\rfloor
+  \label{eq:bpm_calc}
+\end{equation}
+いずれかのピーク検出が失敗（戻り値0）または $t_2 \le t_1$ となった場合は0を返すエラー処理とした．
+
+LEDマトリクス表示モジュール \texttt{myLEDMatrix.cpp} では，
+縦5ドット×横3ドットの数字フォント配列 \texttt{digits[5][30]} と8×12のフレームバッファ \texttt{frame[8][12]} を用い，
+\texttt{updateDisplay()} 関数により脈拍数の百の位・十の位・一の位をそれぞれ整数3桁でリアルタイム表示した．
+通信モジュール \texttt{myServer.cpp} では，
+内蔵ESP32-S3をSoftAPモード（SSID：\texttt{ZZAP012}，静的IPアドレス：\texttt{192.168.12.2}）で起動し，
+TCPポート80にてHTTP/1.1リクエスト\cite{rfc9110}を受け付けると
+\texttt{Content-Type: application/json} ヘッダとともに
+\verb|{"value": X.XX}| 形式のJSONボディ\cite{rfc8259}を返送する組み込みWebサーバを実装した．
+
+クライアントPC側のPythonプログラム（\texttt{work\_D.py}）では，
+PCを \texttt{ZZAP012} にWi-Fi接続した状態で \texttt{192.168.12.2} へHTTP GETリクエストを0.5 s間隔で送信し，
+計21点（測定時間10 s）の脈拍数を取得した．
+接続タイムアウトを2.0 s，応答タイムアウトを3.0 sに設定し，通信エラー発生時は1.0 s待機して再試行する処理を組み込んだ．
+取得した脈拍数は \texttt{matplotlib} によりリアルタイムで折れ線グラフ描画し，
+現在の脈拍数と累積平均脈拍数をグラフ内に表示した上で，測定終了時にCSVファイルおよびPNG画像として保存した．
+
+
+\subsection{脈拍測定実験の手順および解析方法}
+
+脈拍測定実験は被験者1名が安静座位の状態で行った．
+まず，市販の基準パルスオキシメータ（A\&D UP-200）を左手示指（人差し指）に装着し，
+座位にて安静を保って表示値が安定するのを待った．
+次に，右手を机上に自然に置いた状態から示指のみを軽く浮かせ，
+爪の真下にフォトリフレクタの受発光面が位置するように狙いを定めて指の重さだけで静かに乗せた．
+この際，指を曲げたり強く押し付けたりして毛細血管の血流を阻害しないよう注意しつつ，
+受発光面から外光が漏れない程度に覆う姿勢を維持した．
+
+ArduinoのLEDマトリクスに表示される脈拍数が安定したことを確認した上で，
+クライアントPC上のPythonプログラムを実行し，0.5 s間隔で21点（約10秒間）の脈拍数変化をCSV形式で記録した．
+測定中に指のずれや体動に伴う明らかな異常値が生じた場合は当該試行を破棄してやり直した．
+10秒間の測定完了後，開発した脈拍計で得られた21点の平均脈拍数 $y_i$ と，
+同時点においてA\&D UP-200に表示されていた脈拍数 $x_i$ を1組のデータとして記録した．
+以上の手順を繰り返し，計10回分（$n = 10$）の同時測定データを収集した．
+
+得られた市販品測定値 $x_i$ と開発品測定値 $y_i$（$i = 1, 2, \dots, n$）の一致度を定量評価するため，
+両者の差 $d_i = y_i - x_i$ が正規分布に従う前提の下でBland-Altman分析\cite{bland1986statistical}を実施した．
+各試行における2手法の平均値 $\bar{m}_i$，平均差（バイアス）$\mu_d$，差の不偏標準偏差 $s_d$，
+および95\%一致限界（Limits of Agreement: LoA）の上限・下限を次式により算出し，
+横軸に $\bar{m}_i$，縦軸に $d_i$ をとったBland-Altmanプロットを描画した．
+\begin{align}
+  \bar{m}_i &= \frac{x_i + y_i}{2} \label{eq:ba_mean} \\
+  \mu_d &= \frac{1}{n} \sum_{i=1}^{n} (y_i - x_i) \label{eq:ba_bias} \\
+  s_d &= \sqrt{\frac{1}{n - 1} \sum_{i=1}^{n} (d_i - \mu_d)^2} \label{eq:ba_sd} \\
+  \mathrm{LoA} &= \mu_d \pm 1.96\,s_d \label{eq:ba_loa}
+\end{align}
+加えて，誤差の絶対的な大きさを把握するため，平均絶対誤差（MAE），二乗平均平方根誤差（RMSE），
+ならびに平均差のゼロからの偏りを検証する1標本 $t$ 検定および比例誤差の有無を検証する回帰分析を算出した．
+
+%-----------------------------------------------------------------------------------
+\clearpage
+\section{結果}
+
+\subsection{リアルタイム脈拍測定および全試行の測定結果}
+
+製作した脈拍計のセンサ部に右手示指を静置し，
+Wi-Fi経由で10秒間（21点）にわたりリアルタイム計測した脈拍数の時間変化（代表1試行）を図\ref{fig:result_D_rt}に示す．
+同試行では測定開始から10 sの間，脈拍数は最小81 bpm，最大92 bpmの範囲で連続的に推移し，
+最終時刻（10.0 s）における脈拍数は84 bpm，10秒間の平均脈拍数は86.1 bpmであった．
+測定中，Arduino基板上の8×12 LEDマトリクスにも3桁の整数として脈拍数が逐次更新表示されることを目視確認した．
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.85\textwidth,clip]{fig/result_D.png}
+  \caption{開発した脈拍計による10秒間リアルタイム脈拍測定グラフ（代表1試行）}
+  \label{fig:result_D_rt}
+\end{figure}
+
+次に，市販の脈拍計（A\&D UP-200）と開発した脈拍計を用いて同時測定した全10試行の結果を表\ref{tab:pulse_comparison}に示す．
+市販の脈拍計による測定値 $x_i$ は81〜92 bpmの範囲に分布し，全10試行の平均は85.60 bpm（不偏標準偏差4.01 bpm）であった．
+一方，開発した脈拍計による10秒間平均値 $y_i$ は81.8〜90.2 bpmの範囲に分布し，
+全10試行の平均は85.77 bpm（不偏標準偏差2.88 bpm）であった．
+両者の差 $d_i = y_i - x_i$ は最小 $-3.7\ \mathrm{bpm}$（試行3），最大 $+2.7\ \mathrm{bpm}$（試行4）の範囲に収まり，
+全10試行のうち絶対誤差が2.0 bpm以内であった試行は6回，3.0 bpm以内であった試行は9回であった．
+
+\begin{table}[htbp]
+  \caption{市販の脈拍計（A\&D UP-200）と開発した脈拍計による全10試行の同時測定結果}
+  \centering
+  \small
+  \begin{tabular}{|c||r|r|r|r|}
+    \hline
+    試行番号 & 市販品 $x_i$ [bpm] & 開発品 $y_i$ [bpm] & 平均 $\bar{m}_i$ [bpm] & 差 $d_i = y_i - x_i$ [bpm] \\
+    \hline\hline
+    1  & 92 & 90.2 & 91.10 & $-1.8$ \\
+    \hline
+    2  & 85 & 87.1 & 86.05 & $+2.1$ \\
+    \hline
+    3  & 90 & 86.3 & 88.15 & $-3.7$ \\
+    \hline
+    4  & 83 & 85.7 & 84.35 & $+2.7$ \\
+    \hline
+    5  & 82 & 83.0 & 82.50 & $+1.0$ \\
+    \hline
+    6  & 82 & 82.4 & 82.20 & $+0.4$ \\
+    \hline
+    7  & 85 & 84.6 & 84.80 & $-0.4$ \\
+    \hline
+    8  & 81 & 81.8 & 81.40 & $+0.8$ \\
+    \hline
+    9  & 85 & 86.9 & 85.95 & $+1.9$ \\
+    \hline
+    10 & 91 & 89.7 & 90.35 & $-1.3$ \\
+    \hline\hline
+    平均 & 85.60 & 85.77 & 85.69 & $+0.17$ \\
+    \hline
+    不偏標準偏差 & 4.01 & 2.88 & 3.35 & 1.99 \\
+    \hline
+  \end{tabular}
+  \label{tab:pulse_comparison}
+\end{table}
+
+
+\subsection{Bland-Altman分析の結果}
+
+表\ref{tab:pulse_comparison}のデータに対し，式(\ref{eq:ba_mean})〜式(\ref{eq:ba_loa})を用いて算出した
+Bland-Altman分析の主要統計量を表\ref{tab:bland_altman_summary}に，
+描画したBland-Altmanプロットを図\ref{fig:bland_altman}に示す．
+
+\begin{table}[htbp]
+  \caption{Bland-Altman分析および誤差指標の算出結果（$n = 10$）}
+  \centering
+  \small
+  \begin{tabular}{|l|r|}
+    \hline
+    評価項目 & 算出値 \\
+    \hline\hline
+    データ数 $n$ & 10 \\
+    \hline
+    平均差（バイアス）$\mu_d$ [bpm] & $+0.17$ \\
+    \hline
+    差の不偏標準偏差 $s_d$ [bpm] & $1.99$ \\
+    \hline
+    95\%一致限界幅 $1.96\,s_d$ [bpm] & $\pm 3.90$ \\
+    \hline
+    95\%一致限界 上限（$\mu_d + 1.96\,s_d$）[bpm] & $+4.07$ \\
+    \hline
+    95\%一致限界 下限（$\mu_d - 1.96\,s_d$）[bpm] & $-3.73$ \\
+    \hline
+    平均絶対誤差（MAE）[bpm] & $1.61$ \\
+    \hline
+    二乗平均平方根誤差（RMSE）[bpm] & $1.89$ \\
+    \hline
+    ピアソン相関係数 $r$ & $0.884$ \\
+    \hline
+  \end{tabular}
+  \label{tab:bland_altman_summary}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.82\textwidth,clip]{fig/bland_altman.png}
+  \caption{市販の脈拍計（A\&D UP-200）と開発した脈拍計のBland-Altmanプロット（$n = 10$）}
+  \label{fig:bland_altman}
+\end{figure}
+
+表\ref{tab:bland_altman_summary}および図\ref{fig:bland_altman}より，
+市販品に対する開発品の平均差（バイアス）は $\mu_d = +0.17\ \mathrm{bpm}$，
+不偏標準偏差は $s_d = 1.99\ \mathrm{bpm}$ であり，
+95\%一致限界（LoA）は上限 $+4.07\ \mathrm{bpm}$，下限 $-3.73\ \mathrm{bpm}$（$0.17 \pm 3.90\ \mathrm{bpm}$）となった．
+図\ref{fig:bland_altman}において，全10点のデータはいずれも95\%一致限界の内側に収まった．
+分布の傾向に着目すると，平均脈拍数が81〜86 bpmの領域では差 $d_i$ が正値（$+0.4 \sim +2.7\ \mathrm{bpm}$，試行7の $-0.4\ \mathrm{bpm}$ を除く）を示す点が多い一方，
+88〜91 bpmの領域（試行1，3，10）ではすべて負値（$-1.3 \sim -3.7\ \mathrm{bpm}$）を示した．
+
+
+%-----------------------------------------------------------------------------------
+\clearpage
+\section{考察}
+
+\subsection{開発した脈拍計の測定精度および有効性の評価}
+
+表\ref{tab:bland_altman_summary}および図\ref{fig:bland_altman}のBland-Altman分析結果に基づき，
+自作した脈拍計による脈拍測定の可否と測定精度について考察する．
+まず，系統的な偏り（固定誤差）を評価するため，平均差 $\mu_d = +0.17\ \mathrm{bpm}$ に対して
+標準誤差 $\mathrm{SE} = s_d / \sqrt{n} = 0.63\ \mathrm{bpm}$ を用いて95\%信頼区間を求めると
+$[-1.25, +1.59]\ \mathrm{bpm}$（$t = 0.27$，自由度9）となり，区間に0が含まれる．
+このことから，開発した脈拍計と市販の脈拍計（A\&D UP-200）の間には統計的に有意な系統誤差（固定バイアス）は認められず，
+全体として一貫して高めあるいは低めにずれる偏りなく脈拍数を推定できていることが確認された．
+
+次に，個々の測定値におけるばらつき（偶然誤差）を評価する．
+本実験で得られた95\%一致限界は $0.17 \pm 3.90\ \mathrm{bpm}$（$-3.73 \sim +4.07\ \mathrm{bpm}$）であり，
+平均絶対誤差は1.61 bpm，RMSEは1.89 bpmであった．
+管理医療機器であるA\&D UP-200の公称脈拍測定精度は「$\pm 2\ \mathrm{bpm}$ または $\pm 2\%$ の大きい方」である\cite{UP-200}ため，
+85 bpm付近における基準器の許容誤差は $\pm 2\ \mathrm{bpm}$ である．
+開発した脈拍計の95\%一致限界幅（約 $\pm 3.9\ \mathrm{bpm}$）は市販医療機器の公称精度の約2倍に相当し，
+医療診断用途の厳密な精度基準には及ばない．
+一方で，安静座位・着衣状態で光電脈波ラインセンサによる脈拍計測を評価した先行研究（長谷川ら\cite{hasegawa2014ppg}）では，
+Bland-Altman分析において最大11 bpm程度の誤差が生じる条件を含めつつ安静時の脈拍計測の有効性が議論されている．
+これと比較すると，本製作の指先接触型脈拍計は安静座位において最大誤差 $-3.7\ \mathrm{bpm}$，
+95\%一致限界 $\pm 3.90\ \mathrm{bpm}$ とより狭い誤差範囲に収まっている．
+したがって，開発した脈拍計は安静座位条件下において市販品に対し概ね $\pm 4\ \mathrm{bpm}$ の範囲で脈拍測定が可能であり，
+厳密な医療診断には適さないものの，日常的な安静時心拍数の傾向把握や簡易ヘルスケア用途には十分な性能を有すると考察される．
+
+ここで，不偏標準偏差 $s_d = 1.99\ \mathrm{bpm}$ および一致限界幅 $\pm 3.90\ \mathrm{bpm}$ が生じた物理的・アルゴリズム的要因を検討する．
+第一の主要因は，Arduino側のサンプリング周期 \texttt{DELAY\_TIME = 20 ms}（50 Hz）に伴う時間量子化誤差である．
+拍動周期 $T$（秒）から脈拍数 $\mathrm{BPM} = 60 / T$ を算出する際，
+ピーク検出時刻に $\Delta T$ の離散化誤差が生じると，脈拍数誤差 $\Delta \mathrm{BPM}$ は一次近似で次式に従う．
+\begin{equation}
+  |\Delta \mathrm{BPM}| \approx \frac{60}{T^2}\,|\Delta T| = \frac{\mathrm{BPM}^2}{60}\,|\Delta T|
+  \label{eq:quantization_error}
+\end{equation}
+本実験の平均脈拍帯域である85〜90 bpm（$T \approx 0.67 \sim 0.71\ \mathrm{s}$）において，
+わずか1サンプル分（$\Delta T = \pm 0.02\ \mathrm{s}$）のピーク検出時刻のずれが生じるだけで，
+式(\ref{eq:quantization_error})より $|\Delta \mathrm{BPM}| \approx 2.4 \sim 2.7\ \mathrm{bpm}$ の誤差が発生する．
+これは図\ref{fig:result_D_rt}に見られる10秒間の脈拍変動（81〜92 bpm）およびBland-Altman分析の誤差幅（$s_d = 1.99\ \mathrm{bpm}$）とオーダーがよく一致しており，
+サンプリング分解能が精度の直接的な律速要因となっている．
+
+第二の要因は，両計測器間における時間窓および測定部位の差異である．
+開発した脈拍計は右手示指から10秒間に取得した21点の算術平均を算出したのに対し，
+A\&D UP-200は左手示指において機器内部の移動平均処理を経て測定終了時点に表示されていた単一値を記録している．
+安静時であっても呼吸に伴う自律神経活動の変化（呼吸性洞性不整脈）により数秒単位で心拍間隔は変動するため\cite{elgendi2019use, 小林宏光2009脈拍数測定の正確さと測定時間との関係}，
+平均化区間のずれが数 bpmの差として現れる．
+
+第三に，図\ref{fig:bland_altman}で見られた高脈拍側（88〜91 bpm）における負方向への偏り（回帰傾き $-0.35$，相関係数 $r_{md} = -0.584$）について検討する．
+比例誤差の有意性検定では $t = -2.03$（自由度8，両側5\%有意水準の臨界値 $t_{0.05, 8} = 2.306$）となり，
+$n = 10$ の範囲では統計的に有意な比例誤差とは言えない．
+ただし，脈拍数が高くなると心拍周期が短くなり，1拍あたりの波形幅が狭くなるため，
+\texttt{TOP\_THRESHOLD = 310} の固定閾値かつ \texttt{DOWN\_THRESHOLD = 2}（頂点後60 ms以上の閾値維持）という条件下では，
+振幅がわずかに低下した拍動でピーク検出失敗や遅延が生じやすくなる可能性がある．
+また，市販品は測定終了時点の瞬時的な上昇を反映した一方，開発品は過去10秒間の平均値であるため，
+脈拍が90 bpm前後へ一時的に上昇した試行では平均への回帰効果により開発品が低めに出た可能性も考えられる．
+より明確な比例誤差の有無を検証するには，運動負荷後など幅広い脈拍帯域（60〜120 bpm）を含めた50回以上のデータ取得が必要である．
+
+
+\subsection{市販の脈拍計との比較および改善点の検討}
+
+開発した脈拍計と市販のパルスオキシメータ（A\&D UP-200）を比較し，
+ハードウェア面，ソフトウェア面，およびユーザビリティ面の3観点から課題と改善方法を考察する．
+
+\subsubsection{ハードウェア面の課題と改善方法}
+
+第一の課題は，光学的遮光構造および指の固定機構の欠如である．
+市販のUP-200はバネ式のクリップ筐体で指先を上下から挟み込む構造となっており，
+室内照明などの外乱光を遮断しつつ指先への接触圧を一定に保つことができる\cite{UP-200}．
+これに対し，開発した脈拍計はブレッドボード上にLBR-127HLDが露出した状態であるため，
+指のわずかな傾きや隙間から外光がフォトトランジスタへ入射しやすく，
+さらに指の押し付け力によって皮下毛細血管が圧迫されて脈波振幅が大きく変動する．
+改善方法として，3Dプリンタ等で指先を一定の深さと圧力で保持できる遮光クリップまたはフィンガーガイド筐体を製作し，
+センサ周囲を黒色遮光材で覆うことが有効である．
+
+第二の課題は，計測方式および光源波長の制約である．
+UP-200は赤色光と赤外光の2波長透過型吸光度法を採用しており，
+動脈血酸素飽和度（$\mathrm{SpO_2}$）と脈拍数を高精度に同時計測できる\cite{UP-200}．
+一方，本回路のLBR-127HLDは単一赤外光の反射型センサであり，
+透過型に比べて体動アーチファクトや皮膚表面反射の影響を受けやすい\cite{elgendi2019use}．
+改善方法として，体動耐性の高い緑色LED（波長約530 nm）を用いた反射型PPGセンサへの変更や，
+指先を挟む透過型光学配置の採用が挙げられる．
+
+第三の課題は，ブレッドボード実装に伴う配線ノイズと電源の可搬性である．
+ジャンパーワイヤの長い引き回しは商用電源（50/60 Hz）の誘導ノイズや接触不良を招きやすく，
+またUSBケーブルによるPC給電に依存しているため携帯性に欠ける．
+プリント基板（PCB）またはユニバーサル基板へはんだ実装して配線長を短縮し，
+LM358Nの電源ピン直近にパスコン（0.1 $\mu\mathrm{F}$ 程度）を配置して電源ノイズを低減するとともに，
+乾電池またはリチウムイオン電池と昇圧レギュレータによる独立電源化を行うことで，
+小型・低ノイズな携帯型脈拍計へと改善できる．
+
+\subsubsection{ソフトウェア面の課題と改善方法}
+
+第一の課題は，前述の通りサンプリング周期（\texttt{DELAY\_TIME = 20 ms}）に起因する時間量子化誤差である．
+式(\ref{eq:quantization_error})より，サンプリング周期を20 msから5 ms（200 Hz）へ短縮すれば，
+1サンプルあたりの量子化誤差は85 bpm付近で約 $\pm 2.4\ \mathrm{bpm}$ から約 $\pm 0.6\ \mathrm{bpm}$ まで4分の1に低減できる．
+さらに，\texttt{delay()} による粗い待機ではなくArduinoのハードウェアタイマ割り込みを用いて一定周期サンプリングを保証し，
+検出したピークとその前後サンプルを用いた放物線補間（二次曲線近似）によりサブサンプル精度で頂点時刻を推定すれば，
+時間分解能を大幅に向上できる．
+
+第二の課題は，固定閾値（\texttt{TOP\_THRESHOLD = 310}）による汎用性の低さである．
+指の太さ，皮膚の透過率，末梢血流量（冷え等），および接触圧は被験者や測定環境ごとに異なるため，
+固定閾値では振幅が小さい場合に検出漏れが生じ，直流成分が変動した場合に誤検出が発生する．
+改善方法として，直近数秒間の信号最大値・最小値から動的に閾値を更新する適応閾値処理を導入し，
+あわせてデジタルバンドパスフィルタや指数移動平均（EMA）\cite{smith1997scientist, oppenheim2009discrete}を
+Arduino側で適用することで，ベースライン変動と高周波雑音に対する頑健性を高められる．
+
+第三の課題は，単一拍動間隔の直接変換とブロッキング実行構造である．
+現在の \texttt{rate()} 関数は連続する2ピークのみから瞬時脈拍数を計算するため，
+1拍分のノイズや体動がそのまま表示値・送信値の跳ね上がりとして表れる．
+また，\texttt{loop()} 内で \texttt{rate()} が2ピーク検出まで最大約10秒間処理を占有する間は
+\texttt{handleClientRequest()} が実行されず，PC側のHTTPリクエストがタイムアウトしやすい構造となっている．
+改善方法として，マイコン側で直近4〜8拍の拍動間隔の移動平均または中央値フィルタを適用して外れ値を除外するとともに，
+ピーク検出を非ブロッキングな状態機械またはタイマ割り込みへ分離し，
+Webサーバの応答と計測処理を並行動作させる設計へ改修すべきである．
+
+\subsubsection{ユーザビリティ面の課題と改善方法}
+
+ユーザビリティ面では，測定姿勢の難しさとフィードバック情報の不足が大きな課題である．
+市販のUP-200は指を挟んでボタンを押すだけで自動的に測定が開始され，
+指を外せばオートパワーオフが働くほか，
+カラーLCDに脈拍数，脈波波形，脈拍強度バー，および指先血流状態の指標である灌流指数（PI値）が表示される\cite{UP-200}．
+これに対し，開発した脈拍計は「指を曲げず力を入れずに爪の真下をセンサに合わせる」という繊細な操作を要求し，
+8×12 LEDマトリクス上には3桁の整数値しか表示されないため，
+指の当て方が適切か否かを測定者自身が直感的に判断しにくい．
+また，PCでのグラフ確認時には毎回Wi-Fi接続先をオープンAP（\texttt{ZZAP012}）へ手動切替する必要があり，
+セキュリティおよび利便性の双方に課題がある．
+
+改善方法として，ハードウェアのクリップ筐体化に加えて，
+LEDマトリクス上（あるいは小型OLEDディスプレイ）に脈動同期インジケータや信号品質（振幅の適正範囲）を表示し，
+指の当て方の良否をリアルタイムで案内する機能が有効である．
+通信面では，WPA2暗号化を有効化した上で既存Wi-Fiネットワークへ接続するステーションモード，
+あるいはBluetooth Low Energy（BLE）通信へ対応させることで，
+スマートフォンやPCのインターネット接続を切断することなく自動記録・閲覧できる操作性を実現できる．
+
+
+%-----------------------------------------------------------------------------------
+\section{おわりに}
+
+本結合課題では，反射型フォトリフレクタ（LBR-127HLD）とオペアンプ（LM358N）によるアナログ脈波検出回路，
+Arduino UNO R4 WiFiによるピーク検出・脈拍算出およびLEDマトリクス表示，
+ならびにWi-Fi組み込みWebサーバとPythonクライアントによるリアルタイム可視化・CSV記録を統合し，
+右手示指から脈拍を測定できる無線脈拍計を完成させた．
+
+市販のパルスオキシメータ（A\&D UP-200）との10回の同時測定実験を実施し，
+Bland-Altman分析によって性能を評価した結果，
+市販品に対する平均差（バイアス）は $+0.17\ \mathrm{bpm}$（不偏標準偏差 $1.99\ \mathrm{bpm}$），
+95\%一致限界は $-3.73 \sim +4.07\ \mathrm{bpm}$（$0.17 \pm 3.90\ \mathrm{bpm}$）となり，
+全10試行が一致限界内に収まることを確認した．
+有意な系統誤差は認められず，安静座位条件下で概ね $\pm 4\ \mathrm{bpm}$ の範囲内で脈拍測定が可能であることを実証した．
+一方，20 ms周期の離散サンプリングに伴う時間量子化誤差，固定閾値と単一拍動間隔計算による変動，
+および露出ブレッドボード構造に起因する外光・接触圧への敏感さが市販品との精度・使い勝手差の主因であることを明らかにした．
+今後は遮光クリップ筐体の導入，タイマ割り込みによる高サンプリングレート化と適応閾値・複数拍平均化の実装，
+ならびに信号品質表示と安全な無線接続への改良を進めることで，より実用性の高い脈拍計の実現が期待できる．
+
+%-----------------------------------------------------------------------------------
+\clearpage
+\section{付録：作成プログラム}
+
+\subsection{Arduinoファームウェア}
+
+なお，Wi-Fi通信設定（\texttt{config.h}）および組み込みWebサーバ（\texttt{myServer.h}，\texttt{myServer.cpp}）は
+ワークCで構築した実装から変更せずに結合した．
+
+\begin{lstlisting}[caption={結合課題 メインスケッチ (myprm.ino)}, label={lst:d_myprm}]
+#include "myLEDMatrix.h"
+#include "myPulse.h"
+#include "myServer.h"
+
+uint8_t pulseRate = 0;
+
+void setup() {
+  Serial.begin(9600);
+  initLEDMatrix();
+  initServer();
+}
+
+void loop() {
+  pulseRate = rate();
+  updateDisplay((int)pulseRate);
+  handleClientRequest((double)pulseRate);
+}
+\end{lstlisting}
+
+\begin{lstlisting}[caption={脈拍検出モジュール ヘッダ (myPulse.h)}, label={lst:d_mypulse_h}]
+#ifndef MyPulse_h
+#define MyPulse_h
+
+#include <Arduino.h>
+
+uint16_t top();
+uint8_t rate();
+
+#endif
+\end{lstlisting}
+
+\begin{lstlisting}[caption={脈拍検出モジュール 実装 (myPulse.cpp)}, label={lst:d_mypulse_cpp}]
+#include "myPulse.h"
+
+#define PIN_IN A0
+#define DELAY_TIME 20
+
+#define TOP_THRESHOLD 310
+#define DOWN_THRESHOLD 2
+#define UP_THRESHOLD 1
+
+uint16_t top() {
+  uint16_t maximum = 0;
+  uint16_t value = 0;
+  uint8_t up_count = 0;
+  uint8_t down_count = 0;
+  uint8_t timeout = 255;
+  bool peak_started = false;
+
+  while (timeout--) {
+    value = analogRead(PIN_IN);
+    Serial.println(value);
+
+    if (value >= TOP_THRESHOLD) {
+      if (value > maximum) {
+        maximum = value;
+        up_count++;
+        down_count = 0;
+      } else {
+        down_count++;
+      }
+    }
+
+    if (up_count > UP_THRESHOLD) peak_started = true;
+
+    if (value < TOP_THRESHOLD && !peak_started) {
+      maximum = 0;
+      up_count = 0;
+      down_count = 0;
+    }
+
+    if (peak_started && down_count > DOWN_THRESHOLD) return maximum;
+    if (value < TOP_THRESHOLD && peak_started) return 0;
+
+    delay(DELAY_TIME);
+  }
+  return 0;
+}
+
+uint8_t rate() {
+  uint16_t p1 = top();
+  if (p1 == 0) return 0;
+  uint32_t t1 = millis();
+
+  uint16_t p2 = top();
+  if (p2 == 0) return 0;
+  uint32_t t2 = millis();
+
+  if (t2 <= t1) return 0;
+
+  uint32_t period = t2 - t1;
+  float bpm = 60000.0 / period;
+
+  return (uint8_t)(bpm + 0.5);
+}
+\end{lstlisting}
+
+\begin{lstlisting}[caption={LEDマトリクス表示モジュール 実装 (myLEDMatrix.cpp)}, label={lst:d_myledmatrix_cpp}]
+#include "myLEDMatrix.h"
+
+ArduinoLEDMatrix matrix;
+int c, r;
+
+byte frame[8][12] = {
+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+    {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};
+
+byte digits[5][30]{
+    {1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 0, 1,
+     1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1},
+    {1, 0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1,
+     1, 0, 0, 1, 0, 0, 0, 0, 1, 1, 0, 1, 1, 0, 1},
+    {1, 0, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+     1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1},
+    {1, 0, 1, 0, 0, 1, 1, 0, 0, 0, 0, 1, 0, 0, 1,
+     0, 0, 1, 1, 0, 1, 0, 0, 1, 1, 0, 1, 0, 0, 1},
+    {1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1,
+     1, 1, 1, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1, 1, 1},
+};
+
+void initLEDMatrix() {
+  matrix.begin();
+}
+
+void displayDigit(int d, int s_r, int s_c) {
+  for (int r = 0; r < 5; r++) {
+    for (int c = 0; c < 3; c++) {
+      frame[s_r + r][s_c + c] = digits[r][d * 3 + c];
+    }
+  }
+  matrix.renderBitmap(frame, 8, 12);
+}
+
+void updateDisplay(int v) {
+  displayDigit(v % 10, 2, 9);
+  displayDigit((v / 10) % 10, 2, 5);
+  displayDigit((v / 100) % 10, 2, 1);
+}
+\end{lstlisting}
+
+\subsection{クライアントPC側データ取得および解析プログラム}
+
+\begin{lstlisting}[caption={リアルタイム脈拍データ取得スクリプト (Python)}, label={lst:d_client}]
+from collections import deque
+import time
+import japanize_matplotlib
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+import requests
+
+student_id = 12
+url = f"http://192.168.{student_id}.2"
+num_samples = 21
+interval_success = 0.5
+interval_error = 1.0
+val_queue = deque([np.nan] * num_samples, maxlen=num_samples)
+recorded_data = []
+max_errors = 100
+error_count = 0
+i = 0
+
+fig, ax = plt.subplots(figsize=(10, 6))
+while i < num_samples and error_count < max_errors:
+    start = time.perf_counter()
+    try:
+        with requests.get(
+            url, timeout=(2.0, 3.0), headers={"Connection": "close"}
+        ) as response:
+            response.raise_for_status()
+            value = float(response.json()["value"])
+        success = True
+    except Exception:
+        error_count += 1
+        success = False
+
+    if not success:
+        time.sleep(interval_error)
+        continue
+
+    error_count = 0
+    val_queue.append(value)
+    recorded_data.append(value)
+    i += 1
+
+    ax.cla()
+    ax.plot(np.arange(num_samples) * interval_success, list(val_queue), "o-")
+    ax.grid(True, linestyle="--", alpha=0.6)
+    ax.set_xlim(0, 10)
+    ax.set_ylim(0, 120)
+    ax.set_xlabel("時間 (s)", fontsize=18)
+    ax.set_ylabel("心拍数 (bpm)", fontsize=18)
+    fig.tight_layout()
+
+    rest = interval_success - (time.perf_counter() - start)
+    if rest > 0:
+        time.sleep(rest)
+
+fig.savefig("result_D.png", dpi=300)
+pd.DataFrame({"heartrate": recorded_data}).to_csv("result_D.csv", index=False)
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Bland-Altman分析およびプロット描画スクリプト (bland\_altman.py)}, label={lst:d_ba}]
+import japanize_matplotlib
+import matplotlib.pyplot as plt
+import numpy as np
+import pandas as pd
+
+df = pd.read_csv("pulse_pairs.csv")
+x = df["commercial_bpm"].to_numpy(dtype=float)
+y = df["developed_bpm"].to_numpy(dtype=float)
+
+mean_xy = (x + y) / 2.0
+diff = y - x
+bias = float(np.mean(diff))
+sd = float(np.std(diff, ddof=1))
+upper_loa = bias + 1.96 * sd
+lower_loa = bias - 1.96 * sd
+
+fig, ax = plt.subplots(figsize=(8, 5.5))
+ax.scatter(mean_xy, diff, s=55, alpha=0.85, label="Data points", zorder=3)
+ax.axhline(bias, color="seagreen", linestyle="--", linewidth=1.8, label="Mean difference")
+ax.axhline(upper_loa, color="firebrick", linestyle="--", linewidth=1.8, label="Upper limit (+1.96 SD)")
+ax.axhline(lower_loa, color="firebrick", linestyle="--", linewidth=1.8, label="Lower limit (-1.96 SD)")
+ax.set_xlabel("Mean of Measurements (bpm)", fontsize=15)
+ax.set_ylabel("Difference of Measurements (bpm)", fontsize=15)
+ax.grid(True, linestyle="-", alpha=0.3)
+ax.legend(loc="upper center", bbox_to_anchor=(0.5, 1.15), ncol=2, frameon=False)
+fig.tight_layout()
+fig.savefig("bland_altman.png", dpi=300, bbox_inches="tight")
+\end{lstlisting}
