@@ -11,3 +11,8 @@ dependencies = [
     "requests>=2.32.3",
     "setuptools>=84.0.0",
 ]
+
+[dependency-groups]
+dev = [
+    "marimo>=0.25.0",
+]

@@ -1,7 +1,7 @@
+import time
 from collections import deque
 from datetime import datetime
 from pathlib import Path
-import time
 
 import japanize_matplotlib  # noqa: F401
 import matplotlib.pyplot as plt
@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import requests
 
-STUDENT_ID = 12  # 学籍番号 26G1012 の下3桁
+STUDENT_ID = 12  # 学籍番号の下3桁
 URL = f"http://192.168.{STUDENT_ID}.2"
 NUM_SAMPLES = 21  # 0.5秒間隔 × 21点 ≒ 10秒間
 INTERVAL_SUCCESS = 0.5
@@ -37,12 +37,12 @@ def main() -> None:
                 ) as response:
                     response.raise_for_status()
                     value = float(response.json()["value"])
+                    if value <= 0:
+                        raise ValueError(f"心拍未検出 (value={value:g})")
                 success = True
             except Exception as e:
                 error_count += 1
-                print(
-                    f"データ取得エラー ({error_count}/{MAX_ERRORS}): 再試行します -> {e}"
-                )
+                print(f"データ取得エラー ({error_count}/{MAX_ERRORS}): 再試行します -> {e}")
                 success = False
 
             if not success:
@@ -97,15 +97,18 @@ def main() -> None:
             print(f"\n記録点数: {len(values)} 点 / 平均心拍数: {avg_all:.1f} bpm")
 
             df = pd.DataFrame({"heartrate": values})
-            df.to_csv("result_D.csv", index=False)
+            base_dir = Path(__file__).resolve().parent
+            out_csv = base_dir / "result_D.csv"
+            out_png = base_dir / "result_D.png"
+            df.to_csv(out_csv, index=False)
 
             timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-            trial_csv = Path("trials") / f"result_D_{timestamp}.csv"
+            trial_csv = base_dir / "trials" / f"result_D_{timestamp}.csv"
             trial_csv.parent.mkdir(parents=True, exist_ok=True)
             df.to_csv(trial_csv, index=False)
 
-            fig.savefig("result_D.png", dpi=300)
-            print(f"保存完了: result_D.csv, {trial_csv}, result_D.png")
+            fig.savefig(out_png, dpi=300)
+            print(f"保存完了: {out_csv}, {trial_csv}, {out_png}")
         plt.show()
 
 

@@ -5,9 +5,10 @@ import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
-INPUT_CSV = Path("pulse_pairs.csv")
-OUT_PNG = Path("bland_altman.png")
-REPORT_PNG = Path("../../report/fig/bland_altman.png")
+BASE_DIR = Path(__file__).resolve().parent
+INPUT_CSV = BASE_DIR / "pulse_pairs.csv"
+OUT_PNG = BASE_DIR / "bland_altman.png"
+REPORT_PNG = BASE_DIR.parents[1] / "report" / "fig" / "bland_altman.png"
 
 
 def main() -> None:
