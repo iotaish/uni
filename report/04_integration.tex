@@ -65,6 +65,8 @@ Arduino UNO R4 WiFiによるA/D変換・ピーク検出・LEDマトリクス表�
       \hline
       ブレッドボード           & 165401020E                               & 1枚  & アナログ回路の実装基板 \\
       \hline
+      9 V形アルカリ乾電池       & 6LR61（DCプラグ付き電池スナップ併用）      & 1個  & Arduino外部電源（電源ノイズ低減用） \\
+      \hline
       ジャンパーワイヤ          & オス--オス 各種                           & 1式  & 回路およびマイコン間結線 \\
       \hline
     \end{tabular}%
@@ -84,7 +86,7 @@ Arduino UNO R4 WiFiによるA/D変換・ピーク検出・LEDマトリクス表�
     \hline
     市販脈拍計（基準器）     & A\&D パルスオキシメータ UP-200\cite{UP-200} & 2波長吸光度法，脈拍測定範囲30〜250 bpm，精度$\pm 2$ bpmまたは$\pm 2\%$ \\
     \hline
-    クライアント計算機       & Apple Mac（macOS）                      & Arduino電源供給，Wi-Fiデータ受信，統計解析 \\
+    クライアント計算機       & Apple Mac（macOS）                      & ファームウェア書き込み，Wi-Fiデータ受信，統計解析 \\
     \hline
     開発・解析環境          & Arduino IDE / Python 3                  & ファームウェア書き込み，HTTP通信，グラフ描画（requests, pandas, numpy, matplotlib） \\
     \hline
@@ -125,21 +127,22 @@ $C_1 = 0.1\ \mu\mathrm{F}$ で構成し，中域理論増幅率 $-3.030$倍，
 また，単電源5 Vで交流振幅を飽和なく扱うため，
 各段の非反転入力端子には $100\ \mathrm{k}\Omega$ と $33\ \mathrm{k}\Omega$ の分圧回路による
 基準バイアス電位（約1.24 V）を与えた．
-Arduinoとの結合では，Arduino UNO R4 WiFiの5 V端子およびGND端子をブレッドボードの電源ラインに接続し，
-後段オペアンプの出力端子 $v_o$ をArduinoのアナログ入力ピンA0へ接続した．
+Arduinoとの結合では，PCからのUSB接続に加えてArduinoのDCジャックへ9 V形アルカリ乾電池（6LR61）を併用することで
+USB給電由来の電源ノイズを低減し，
+Arduino UNO R4 WiFiの5 V端子およびGND端子をブレッドボードの電源ラインへ，
+後段オペアンプの出力端子 $v_o$ をArduinoのアナログ入力ピンA0へそれぞれ接続した．
 
 
 \subsection{ソフトウェアの統合および通信設計}
 
 Arduinoファームウェアは，メインスケッチ（\texttt{myprm.ino}），
-脈拍検出モジュール（\texttt{myPulse.h}，\texttt{myPulse.cpp}），
-LEDマトリクス表示モジュール（\texttt{myLEDMatrix.h}，\texttt{myLEDMatrix.cpp}），
-およびWebサーバモジュール（\texttt{myServer.h}，\texttt{myServer.cpp}，\texttt{config.h}）の
-複数ファイルに分割して統合した（各ソースコードは付録に示す）．
+脈拍検出（\texttt{myPulse.h}，\allowbreak\texttt{myPulse.cpp}），
+LEDマトリクス表示（\texttt{myLEDMatrix.h}，\allowbreak\texttt{myLEDMatrix.cpp}），
+およびWebサーバ（\texttt{myServer.h}，\allowbreak\texttt{myServer.cpp}，\allowbreak\texttt{config.h}）の
+各モジュールへ分割して統合した（全ソースコードを付録に示す）．
 \texttt{setup()} 関数でシリアル通信（9600 bps），LEDマトリクス，およびWi-Fiアクセスポイント・Webサーバを初期化し，
 \texttt{loop()} 関数内で \texttt{pulseRate = rate();} により最新の脈拍数を取得した上で，
-その戻り値を \texttt{updateDisplay((int)pulseRate);} と
-\texttt{handleClientRequest((double)pulseRate);} へ順に渡す構成とした．
+その戻り値を \texttt{updateDisplay()} と \texttt{handleClientRequest()} へ順に渡す構成とした．
 
 脈拍検出モジュール \texttt{myPulse.cpp} では，
 \texttt{top()} 関数がA0ピンの10ビットA/D変換値（0〜1023）\cite{arduino_adc_resolution}を
@@ -189,8 +192,8 @@ PCを \texttt{ZZAP012} にWi-Fi接続した状態で \texttt{192.168.12.2} へHT
 
 \begin{figure}[htbp]
   \centering
-  \includegraphics[width=0.78\textwidth,clip]{fig/exp_setup_top.jpg}
-  \caption{開発した脈拍計（右手示指）と市販のパルスオキシメータ（左手示指）による同時測定環境}
+  \includegraphics[width=0.78\textwidth,clip,angle=180]{fig/exp_setup_battery.jpg}
+  \caption{開発した脈拍計（右手示指，9 V乾電池併用）と市販のパルスオキシメータ（左手示指）による同時測定環境}
   \label{fig:exp_setup}
 \end{figure}
 
@@ -239,7 +242,7 @@ Wi-Fi経由で10秒間（21点）にわたりリアルタイム計測した脈�
 一方，開発した脈拍計による10秒間平均値 $y_i$ は81.8〜90.2 bpmの範囲に分布し，
 全10試行の平均は85.77 bpm（不偏標準偏差2.88 bpm）であった．
 両者の差 $d_i = y_i - x_i$ は最小 $-3.7\ \mathrm{bpm}$（試行3），最大 $+2.7\ \mathrm{bpm}$（試行4）の範囲に収まり，
-全10試行のうち絶対誤差が2.0 bpm以内であった試行は6回，3.0 bpm以内であった試行は9回であった．
+全10試行のうち絶対誤差が2.0 bpm以内であった試行は7回，3.0 bpm以内であった試行は9回であった．
 
 \begin{table}[htbp]
   \caption{市販の脈拍計（A\&D UP-200）と開発した脈拍計による全10試行の同時測定結果}
@@ -271,7 +274,7 @@ Wi-Fi経由で10秒間（21点）にわたりリアルタイム計測した脈�
     \hline\hline
     平均 & 85.60 & 85.77 & 85.69 & $+0.17$ \\
     \hline
-    不偏標準偏差 & 4.01 & 2.88 & 3.35 & 1.99 \\
+    不偏標準偏差 & 4.01 & 2.88 & 3.34 & 1.99 \\
     \hline
   \end{tabular}
   \label{tab:pulse_comparison}
@@ -413,12 +416,13 @@ UP-200は赤色光と赤外光の2波長透過型吸光度法を採用してお�
 改善方法として，体動耐性の高い緑色LED（波長約530 nm）を用いた反射型PPGセンサへの変更や，
 指先を挟む透過型光学配置の採用が挙げられる．
 
-第三の課題は，ブレッドボード実装に伴う配線ノイズと電源の可搬性である．
+第三の課題は，ブレッドボード実装に伴う配線ノイズと装置の可搬性である．
 ジャンパーワイヤの長い引き回しは商用電源（50/60 Hz）の誘導ノイズや接触不良を招きやすく，
-またUSBケーブルによるPC給電に依存しているため携帯性に欠ける．
+本実験では電源ノイズ低減のため9 V乾電池をDCジャックへ併用したものの，
+ブレッドボード・Arduino・乾電池が分離した構成であり携帯性に欠ける．
 プリント基板（PCB）またはユニバーサル基板へはんだ実装して配線長を短縮し，
-LM358Nの電源ピン直近にパスコン（0.1 $\mu\mathrm{F}$ 程度）を配置して電源ノイズを低減するとともに，
-乾電池またはリチウムイオン電池と昇圧レギュレータによる独立電源化を行うことで，
+LM358Nの電源ピン直近にパスコン（0.1 $\mu\mathrm{F}$ 程度）を配置して電源ノイズをさらに低減するとともに，
+リチウムイオン電池と電源レギュレータを一体筐体内へ統合することで，
 小型・低ノイズな携帯型脈拍計へと改善できる．
 
 \subsubsection{ソフトウェア面の課題と改善方法}
@@ -491,8 +495,7 @@ Bland-Altman分析によって性能を評価した結果，
 
 \subsection{Arduinoファームウェア}
 
-なお，Wi-Fi通信設定（\texttt{config.h}）および組み込みWebサーバ（\texttt{myServer.h}，\texttt{myServer.cpp}）は
-ワークCで構築した実装から変更せずに結合した．
+結合したArduinoファームウェアを構成する全ソースコードを以下に示す．
 
 \begin{lstlisting}[caption={結合課題 メインスケッチ (myprm.ino)}, label={lst:d_myprm}]
 #include "myLEDMatrix.h"
@@ -546,7 +549,6 @@ uint16_t top() {
 
   while (timeout--) {
     value = analogRead(PIN_IN);
-    Serial.println(value);
 
     if (value >= TOP_THRESHOLD) {
       if (value > maximum) {
@@ -590,6 +592,20 @@ uint8_t rate() {
 
   return (uint8_t)(bpm + 0.5);
 }
+\end{lstlisting}
+
+\begin{lstlisting}[caption={LEDマトリクス表示モジュール ヘッダ (myLEDMatrix.h)}, label={lst:d_myledmatrix_h}]
+#ifndef MyLEDMatrix_h
+#define MyLEDMatrix_h
+
+#include <Arduino.h>
+#include "Arduino_LED_Matrix.h"
+
+void initLEDMatrix();
+void displayDigit(int d, int s_r, int s_c);
+void updateDisplay(int v);
+
+#endif
 \end{lstlisting}
 
 \begin{lstlisting}[caption={LEDマトリクス表示モジュール 実装 (myLEDMatrix.cpp)}, label={lst:d_myledmatrix_cpp}]
@@ -641,6 +657,81 @@ void updateDisplay(int v) {
 }
 \end{lstlisting}
 
+\begin{lstlisting}[caption={Wi-Fi通信設定ヘッダ (config.h)}, label={lst:d_config}]
+#ifndef Config_h
+#define Config_h
+
+#define SECRET_SSID "ZZAP012"
+#define SECRET_PASS ""
+#define STUDENT_ID 12
+
+#endif
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Webサーバモジュール ヘッダ (myServer.h)}, label={lst:d_myserver_h}]
+#ifndef MyServer_h
+#define MyServer_h
+
+#include "WiFiS3.h"
+#include "config.h"
+
+void initServer();
+void handleClientRequest(double sensorValue);
+
+#endif
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Webサーバモジュール 実装 (myServer.cpp)}, label={lst:d_myserver_cpp}]
+#include "myServer.h"
+
+char ssid[] = SECRET_SSID;
+char pass[] = SECRET_PASS;
+WiFiServer server(80);
+
+void initServer() {
+  WiFi.config(IPAddress(192, 168, STUDENT_ID, 2));
+  if (WiFi.beginAP(ssid, pass) != WL_AP_LISTENING) {
+    Serial.println("Failed to start access point");
+    while (true);
+  }
+  server.begin();
+  Serial.println("Server started");
+}
+
+void handleClientRequest(double sensorValue) {
+  WiFiClient client = server.available();
+  if (client) {
+    String body = "{\"value\": " + String(sensorValue, 2) + "}";
+    String currentLine = "";
+    unsigned long startTime = millis();
+
+    while (client.connected() && millis() - startTime < 1000) {
+      if (client.available()) {
+        char c = client.read();
+        Serial.write(c);
+        if (c == '\n') {
+          if (currentLine.length() == 0) {
+            client.println("HTTP/1.1 200 OK");
+            client.println("Content-Type: application/json");
+            client.println("Content-Length: " + String(body.length()));
+            client.println("Connection: close");
+            client.println();
+            client.print(body);
+            client.flush();
+            break;
+          } else {
+            currentLine = "";
+          }
+        } else if (c != '\r') {
+          currentLine += c;
+        }
+      }
+    }
+    client.stop();
+  }
+}
+\end{lstlisting}
+
 \subsection{クライアントPC側データ取得および解析プログラム}
 
 \begin{lstlisting}[caption={リアルタイム脈拍データ取得スクリプト (Python)}, label={lst:d_client}]
@@ -687,12 +778,28 @@ while i < num_samples and error_count < max_errors:
     i += 1
 
     ax.cla()
-    ax.plot(np.arange(num_samples) * interval_success, list(val_queue), "o-")
+    ax.plot(
+        np.arange(num_samples) * interval_success,
+        list(val_queue),
+        "o-",
+        linewidth=1.8,
+        markersize=5,
+    )
     ax.grid(True, linestyle="--", alpha=0.6)
     ax.set_xlim(0, 10)
     ax.set_ylim(0, 120)
-    ax.set_xlabel("時間 (s)", fontsize=18)
-    ax.set_ylabel("心拍数 (bpm)", fontsize=18)
+    ax.set_xlabel("時間 (s)", fontsize=18, labelpad=8)
+    ax.set_ylabel("心拍数 (bpm)", fontsize=18, labelpad=8)
+    ax.tick_params(labelsize=14)
+    current = val_queue[-1]
+    avg = float(np.nanmean(recorded_data))
+    ax.text(
+        0.02, 0.95,
+        f"現在の心拍数: {current:.0f} bpm\n平均心拍数: {avg:.1f} bpm",
+        transform=ax.transAxes, va="top",
+        bbox={"facecolor": "gray", "alpha": 0.3, "pad": 10},
+        fontsize=16,
+    )
     fig.tight_layout()
 
     rest = interval_success - (time.perf_counter() - start)
@@ -725,10 +832,25 @@ ax.scatter(mean_xy, diff, s=55, alpha=0.85, label="Data points", zorder=3)
 ax.axhline(bias, color="seagreen", linestyle="--", linewidth=1.8, label="Mean difference")
 ax.axhline(upper_loa, color="firebrick", linestyle="--", linewidth=1.8, label="Upper limit (+1.96 SD)")
 ax.axhline(lower_loa, color="firebrick", linestyle="--", linewidth=1.8, label="Lower limit (-1.96 SD)")
-ax.set_xlabel("Mean of Measurements (bpm)", fontsize=15)
-ax.set_ylabel("Difference of Measurements (bpm)", fontsize=15)
+
+x_min, x_max = mean_xy.min(), mean_xy.max()
+x_pad = max((x_max - x_min) * 0.15, 2.0)
+ax.set_xlim(x_min - x_pad, x_max + x_pad * 1.4)
+y_abs = max(abs(upper_loa), abs(lower_loa), np.max(np.abs(diff)))
+y_lim = max(y_abs * 1.25, 6.0)
+ax.set_ylim(-y_lim, y_lim)
+
+text_x = ax.get_xlim()[1] - x_pad * 0.15
+y_offset = y_lim * 0.03
+ax.text(text_x, upper_loa + y_offset, f"{upper_loa:.2f}", color="firebrick", fontsize=12, ha="right", va="bottom", fontweight="bold")
+ax.text(text_x, bias + y_offset, f"{bias:.2f}", color="seagreen", fontsize=12, ha="right", va="bottom", fontweight="bold")
+ax.text(text_x, lower_loa + y_offset, f"{lower_loa:.2f}", color="firebrick", fontsize=12, ha="right", va="bottom", fontweight="bold")
+
+ax.set_xlabel("Mean of Measurements (bpm)", fontsize=15, labelpad=8)
+ax.set_ylabel("Difference of Measurements (bpm)", fontsize=15, labelpad=8)
+ax.tick_params(labelsize=13)
 ax.grid(True, linestyle="-", alpha=0.3)
-ax.legend(loc="upper center", bbox_to_anchor=(0.5, 1.15), ncol=2, frameon=False)
+ax.legend(loc="upper center", bbox_to_anchor=(0.5, 1.15), ncol=2, frameon=False, fontsize=11)
 fig.tight_layout()
 fig.savefig("bland_altman.png", dpi=300, bbox_inches="tight")
 \end{lstlisting}
