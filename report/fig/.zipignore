@@ -1,5 +1,16 @@
-# 未使用の写真候補を除外
-exp_setup_top2.jpg
-exp_setup_battery.jpg
+# 未使用の画像・写真候補を除外
+LBR-127HLD.png
+cds.png
+cds_characteristic.png
+cirkit.png
 exp_setup_angle1.jpg
 exp_setup_angle2.jpg
+exp_setup_battery.jpg
+exp_setup_top2.jpg
+photodiode.png
+photoreflector_characteristic.png
+phototransistor.png
+prm.png
+result1.png
+result2.png
+result_tutorial.png
