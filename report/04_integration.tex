@@ -185,6 +185,14 @@ PCを \texttt{ZZAP012} にWi-Fi接続した状態で \texttt{192.168.12.2} へHT
 爪の真下にフォトリフレクタの受発光面が位置するように狙いを定めて指の重さだけで静かに乗せた．
 この際，指を曲げたり強く押し付けたりして毛細血管の血流を阻害しないよう注意しつつ，
 受発光面から外光が漏れない程度に覆う姿勢を維持した．
+実際の測定環境および両手の配置の様子を図\ref{fig:exp_setup}に示す．
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.78\textwidth,clip]{fig/exp_setup_top1.jpg}
+  \caption{開発した脈拍計（右手示指）と市販のパルスオキシメータ（左手示指）による同時測定環境}
+  \label{fig:exp_setup}
+\end{figure}
 
 ArduinoのLEDマトリクスに表示される脈拍数が安定したことを確認した上で，
 クライアントPC上のPythonプログラムを実行し，0.5 s間隔で21点（約10秒間）の脈拍数変化をCSV形式で記録した．
