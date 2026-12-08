@@ -9,6 +9,8 @@ BASE_DIR = Path(__file__).resolve().parent
 INPUT_CSV = BASE_DIR / "pulse_pairs.csv"
 OUT_PNG = BASE_DIR / "bland_altman.png"
 REPORT_PNG = BASE_DIR.parents[1] / "report" / "fig" / "bland_altman.png"
+SCATTER_OUT_PNG = BASE_DIR / "scatter_comparison.png"
+SCATTER_REPORT_PNG = BASE_DIR.parents[1] / "report" / "fig" / "scatter_comparison.png"
 
 
 def main() -> None:
@@ -68,6 +70,51 @@ def main() -> None:
     REPORT_PNG.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(REPORT_PNG, dpi=300, bbox_inches="tight")
     print(f"グラフ保存完了: {OUT_PNG} / {REPORT_PNG}")
+
+    # 散布図 (市販品 vs 開発品)
+    r = float(np.corrcoef(x, y)[0, 1])
+    slope, intercept = np.polyfit(x, y, 1)
+    lim_min = min(x.min(), y.min()) - 2.0
+    lim_max = max(x.max(), y.max()) + 2.0
+    x_line = np.linspace(lim_min, lim_max, 100)
+
+    fig_sc, ax_sc = plt.subplots(figsize=(8, 5.5))
+    ax_sc.scatter(x, y, s=55, alpha=0.85, label="Data points", zorder=3)
+    ax_sc.plot(
+        [lim_min, lim_max],
+        [lim_min, lim_max],
+        color="seagreen",
+        linestyle="--",
+        linewidth=1.8,
+        label="Identity ($y = x$)",
+    )
+    ax_sc.plot(
+        x_line,
+        slope * x_line + intercept,
+        color="firebrick",
+        linestyle="-",
+        linewidth=1.6,
+        alpha=0.85,
+        label=f"Regression ($r = {r:.3f}$)",
+    )
+    ax_sc.set_xlim(lim_min, lim_max)
+    ax_sc.set_ylim(lim_min, lim_max)
+    ax_sc.set_xlabel("Commercial Device (bpm)", fontsize=15, labelpad=8)
+    ax_sc.set_ylabel("Developed Device (bpm)", fontsize=15, labelpad=8)
+    ax_sc.tick_params(labelsize=13)
+    ax_sc.grid(True, linestyle="-", alpha=0.3)
+    ax_sc.legend(
+        loc="upper center",
+        bbox_to_anchor=(0.5, 1.15),
+        ncol=2,
+        frameon=False,
+        fontsize=11,
+    )
+
+    fig_sc.tight_layout()
+    fig_sc.savefig(SCATTER_OUT_PNG, dpi=300, bbox_inches="tight")
+    fig_sc.savefig(SCATTER_REPORT_PNG, dpi=300, bbox_inches="tight")
+    print(f"散布図保存完了: {SCATTER_OUT_PNG} / {SCATTER_REPORT_PNG}")
     plt.show()
 
 
